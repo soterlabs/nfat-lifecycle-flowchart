@@ -9,8 +9,11 @@ import { authorized, checkPassword, sessionCookie, clearCookie, loginPage, Throt
 const INDEX = readFileSync(fileURLToPath(new URL('./index.html', import.meta.url)));
 const PAGES = new Set(['/', '/index.html']);
 
-function clientKey(req) {
-  return String(req.headers['x-real-ip'] || req.socket.remoteAddress || '');
+// Railway's edge appends the caller to X-Forwarded-For, so only the rightmost entry is
+// trustworthy; anything to its left is whatever the client sent.
+export function clientKey(req) {
+  const xff = String(req.headers['x-forwarded-for'] || '').split(',').map((s) => s.trim()).filter(Boolean);
+  return xff.at(-1) || String(req.headers['x-real-ip'] || '').trim() || req.socket.remoteAddress || '';
 }
 
 function readForm(req, limit = 4096) {

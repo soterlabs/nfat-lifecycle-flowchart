@@ -1,7 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createApp } from '../server.js';
+import { createApp, clientKey } from '../server.js';
 import { COOKIE, sessionToken, Throttle } from '../login-gate.js';
 
 const PASSWORD = 'test-password';
@@ -109,6 +109,33 @@ test('repeated wrong passwords are throttled', async () => {
   } finally {
     s.close();
   }
+});
+
+test('a spoofed X-Forwarded-For does not reset the lockout', async () => {
+  const [s, b] = await start({ password: PASSWORD, throttle: new Throttle(3, 60_000) });
+  try {
+    const attempt = (xff, pw = 'wrong') =>
+      fetch(b + '/login', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-forwarded-for': xff },
+        body: new URLSearchParams({ password: pw }),
+        redirect: 'manual',
+      });
+    for (let i = 0; i < 3; i++) assert.equal((await attempt('1.1.1.1, 203.0.113.9')).status, 401);
+    assert.equal((await attempt('1.1.1.1, 203.0.113.9')).status, 429);
+    assert.equal((await attempt('9.9.9.9, 203.0.113.9')).status, 429);
+    assert.equal((await attempt('9.9.9.9, 203.0.113.9', PASSWORD)).status, 429);
+    assert.equal((await attempt('1.1.1.1, 198.51.100.7')).status, 401);
+  } finally {
+    s.close();
+  }
+});
+
+test('client key: rightmost X-Forwarded-For, then X-Real-IP, then the socket peer', () => {
+  const req = (headers) => ({ headers, socket: { remoteAddress: '10.0.0.1' } });
+  assert.equal(clientKey(req({ 'x-forwarded-for': '1.1.1.1, 203.0.113.9', 'x-real-ip': '198.51.100.1' })), '203.0.113.9');
+  assert.equal(clientKey(req({ 'x-forwarded-for': ' , ', 'x-real-ip': '198.51.100.1' })), '198.51.100.1');
+  assert.equal(clientKey(req({})), '10.0.0.1');
 });
 
 test('with no password configured the site stays closed', async () => {
