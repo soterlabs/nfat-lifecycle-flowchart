@@ -4,6 +4,7 @@
     "builder": "NIXPACKS"
   },
   "deploy": {
-    "startCommand": "npx serve -s . -l $PORT"
+    "startCommand": "node server.js",
+    "healthcheckPath": "/healthz"
   }
 }
